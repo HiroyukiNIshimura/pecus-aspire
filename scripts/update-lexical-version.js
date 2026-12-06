@@ -28,9 +28,9 @@
  *   - pecus.LexicalConverter/package.json
  */
 
-const fs = require('fs');
-const path = require('path');
-const { execSync } = require('child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { execSync } = require('node:child_process');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
@@ -70,7 +70,7 @@ function updatePackageJson(filePath, version) {
   }
 
   if (totalUpdated > 0) {
-    fs.writeFileSync(filePath, JSON.stringify(pkg, null, 2) + '\n', 'utf-8');
+    fs.writeFileSync(filePath, `${JSON.stringify(pkg, null, 2)}\n`, 'utf-8');
   }
 
   return totalUpdated;
