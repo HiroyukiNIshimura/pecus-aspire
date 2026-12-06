@@ -6,13 +6,28 @@ DEPLOY_DIR=$(CDPATH="" cd -- "$SCRIPT_DIR/.." && pwd -P)
 # shellcheck disable=SC1091
 . "$DEPLOY_DIR/lib/common.sh"
 
+VERSION_ARG=
+PULL_ARG=
+for arg in "$@"; do
+  case "$arg" in
+    --pull)
+      [ -z "$PULL_ARG" ] || die "Duplicate option: --pull"
+      PULL_ARG=--pull
+      ;;
+    -*|'') die "Invalid argument: $arg" ;;
+    *)
+      [ -z "$VERSION_ARG" ] || die "Only one release version may be specified"
+      VERSION_ARG=$arg
+      ;;
+  esac
+done
+
 require_cmd docker
 require_cmd git
 require_cmd jq
 load_env "$SCRIPT_DIR/.env"
 
 REGISTRY=${REGISTRY_HOST:-localhost}:${REGISTRY_PORT:-5000}
-VERSION_ARG=${1:-}
 CREATED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 MANIFEST_DIR="$SCRIPT_DIR/releases"
 tmp_manifest=$(mktemp)
@@ -59,6 +74,7 @@ for service in $SERVICES; do
 
   # shellcheck disable=SC2086
   docker build \
+    $PULL_ARG \
     --label "org.opencontainers.image.revision=$GIT_REVISION" \
     --label "org.opencontainers.image.version=$VERSION" \
     --label "org.opencontainers.image.created=$CREATED" \

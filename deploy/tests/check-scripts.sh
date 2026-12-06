@@ -15,6 +15,68 @@ echo "[Test] POSIX shell syntax"
 find "$DEPLOY_DIR" -type f \( -name '*.sh' -o -name coati \) -print0 |
   xargs -0 dash -n
 
+echo "[Test] Release build pull option"
+mkdir -p "$FAKE_DIR/repo/deploy/build-pc" "$FAKE_DIR/repo/deploy/lib" "$FAKE_DIR/bin"
+cp "$DEPLOY_DIR/build-pc/release.sh" "$FAKE_DIR/repo/deploy/build-pc/"
+cp "$DEPLOY_DIR/lib/common.sh" "$FAKE_DIR/repo/deploy/lib/"
+: >"$FAKE_DIR/repo/deploy/build-pc/.env"
+cat >"$FAKE_DIR/bin/git" <<'EOF'
+#!/bin/sh
+case "$3 $4" in
+  "status --porcelain") exit 0 ;;
+  "pull --ff-only") exit 0 ;;
+  "rev-parse HEAD") echo 0123456789abcdef ;;
+  "rev-parse --short=12") echo 0123456789ab ;;
+  "log -1") echo "test release" ;;
+  *) echo "Unexpected git arguments: $*" >&2; exit 1 ;;
+esac
+EOF
+cat >"$FAKE_DIR/bin/node" <<'EOF'
+#!/bin/sh
+echo 'NEXT_PUBLIC_API_URL=http://example.test' >"$FAKE_REPO/deploy/.env"
+EOF
+cat >"$FAKE_DIR/bin/docker" <<'EOF'
+#!/bin/sh
+case "$1" in
+  build) printf '%s\n' "$*" >>"$FAKE_BUILD_LOG" ;;
+  push|tag) : ;;
+  image)
+    printf '["%s@sha256:test"]\n' "${3%:*}"
+    ;;
+  *) echo "Unexpected docker arguments: $*" >&2; exit 1 ;;
+esac
+EOF
+chmod +x "$FAKE_DIR/bin/git" "$FAKE_DIR/bin/node" "$FAKE_DIR/bin/docker"
+for args in '' 'default' '--pull pull-first' 'pull-last --pull'; do
+  : >"$FAKE_DIR/build.log"
+  # The cases above contain only fixed, whitespace-separated arguments.
+  # shellcheck disable=SC2086
+  env FAKE_REPO="$FAKE_DIR/repo" FAKE_BUILD_LOG="$FAKE_DIR/build.log" \
+    PATH="$FAKE_DIR/bin:$PATH" "$FAKE_DIR/repo/deploy/build-pc/release.sh" $args >/dev/null
+  [ "$(wc -l <"$FAKE_DIR/build.log" | tr -d ' ')" -eq 5 ] || {
+    echo "[Error] Release did not build all five services" >&2; exit 1
+  }
+  case "$args" in
+    ''|default)
+      if grep -q '^build --pull ' "$FAKE_DIR/build.log"; then
+        echo "[Error] Default release unexpectedly used --pull" >&2; exit 1
+      fi
+      ;;
+    *)
+      [ "$(grep -c '^build --pull ' "$FAKE_DIR/build.log")" -eq 5 ] || {
+        echo "[Error] --pull was not passed to every build" >&2; exit 1
+      }
+      ;;
+  esac
+done
+for args in '--unknown' '--pull --pull' 'one two'; do
+  # shellcheck disable=SC2086
+  if PATH="$FAKE_DIR/bin:$PATH" "$FAKE_DIR/repo/deploy/build-pc/release.sh" $args >/dev/null 2>&1; then
+    echo "[Error] Invalid release arguments were accepted: $args" >&2
+    exit 1
+  fi
+done
+
 echo "[Test] Smoke status parser"
 cat >"$FAKE_DIR/docker" <<'EOF'
 #!/bin/sh

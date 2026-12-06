@@ -19,6 +19,16 @@ cp .env.example .env
 ./release.sh 20261123-prod
 ```
 
+ベースイメージの最新版を確認してビルドする場合:
+
+```bash
+./release.sh --pull
+./release.sh --pull 20261123-prod
+```
+
+`--pull` は全サービスのビルドに適用されます。省略時は従来どおりローカルにあるベースイメージを優先します。
+同じソースでもビルド時期によってベースイメージが変わるため、リリース後は動作確認してください。
+
 - 必ず全5サービスを同時にビルド・pushする
 - 各イメージへGit revision、release ID、作成日時をOCIラベルとして埋め込む
 - `releases/<release-id>.json` に各registry digestを保存する
