@@ -7,6 +7,7 @@
  *
  * オプション:
  *   --install    npm install を各プロジェクトで実行する
+ *               (--ncu-update と併用時は全プロジェクトをビルドする)
  *   --build      packages/coati-editor のビルドも実行する (--install を含む)
  *   --ncu-check  ncu で更新候補を確認する
  *   --ncu-update ncu -u で package.json を更新する
@@ -30,7 +31,8 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { execSync } = require('node:child_process');
+const { execSync, spawnSync } = require('node:child_process');
+const { stripVTControlCharacters } = require('node:util');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 
@@ -84,9 +86,48 @@ const INSTALL_DIRS = [
   'pecus.LexicalConverter',
 ];
 
+const POST_UPDATE_BUILD_DIRS = ['packages/coati-editor', 'pecus.LexicalConverter', 'pecus.Frontend'];
+
 function run(cmd, cwd) {
   console.log(`  $ ${cmd}  (${path.relative(ROOT_DIR, cwd) || '.'})`);
   execSync(cmd, { cwd, stdio: 'inherit' });
+}
+
+function extractBuildWarnings(stdout, stderr) {
+  const output = stripVTControlCharacters(`${stdout || ''}\n${stderr || ''}`);
+  return output
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /(?:\bwarn(?:ing)?\b|警告)/i.test(line));
+}
+
+function runBuild(relDir) {
+  const cwd = path.join(ROOT_DIR, relDir);
+  console.log(`  $ npm run build  (${relDir})`);
+  const result = spawnSync('npm run build', {
+    cwd,
+    shell: true,
+    encoding: 'utf-8',
+    maxBuffer: 10 * 1024 * 1024,
+  });
+
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+  if (result.error) throw result.error;
+
+  const warnings = extractBuildWarnings(result.stdout, result.stderr);
+  if (warnings.length > 0) {
+    console.warn(`\n  ビルド警告 (${relDir}):`);
+    for (const warning of warnings) {
+      console.warn(`    ${warning}`);
+    }
+  }
+
+  if (result.status !== 0) {
+    const error = new Error(`npm run build exited with status ${result.status}`);
+    error.status = result.status;
+    throw error;
+  }
 }
 
 function showHelp() {
@@ -95,6 +136,7 @@ function showHelp() {
   console.log('');
   console.log('オプション:');
   console.log('  --install      npm install を各プロジェクトで実行する');
+  console.log('                 (--ncu-update と併用時は全プロジェクトをビルドする)');
   console.log('  --build        packages/coati-editor のビルドも実行する (--install を含む)');
   console.log('  --ncu-check    ncu で更新候補を確認する');
   console.log('  --ncu-update   ncu -u で package.json を更新する');
@@ -292,13 +334,30 @@ function main() {
   }
 
   // --- 4. coati-editor ビルド ---
-  if (options.doBuild) {
+  if (options.doBuild && !(options.doNcuUpdate && options.doInstall)) {
     const editorDir = path.join(ROOT_DIR, 'packages/coati-editor');
     console.log('\ncoati-editor をビルドします...\n');
     try {
       run('npm run build', editorDir);
     } catch (_e) {
       console.error('  coati-editor ビルド失敗');
+      process.exit(1);
+    }
+  }
+
+  // --- 5. ncu 更新後の全プロジェクト ビルド ---
+  if (options.doNcuUpdate && options.doInstall) {
+    console.log('\nncu 更新後のビルドを実行し、警告を確認します...\n');
+    const failedBuilds = [];
+    for (const relDir of POST_UPDATE_BUILD_DIRS) {
+      try {
+        runBuild(relDir);
+      } catch (_e) {
+        failedBuilds.push(relDir);
+      }
+    }
+    if (failedBuilds.length > 0) {
+      console.error(`\n  ビルド失敗: ${failedBuilds.join(', ')}`);
       process.exit(1);
     }
   }

@@ -33,7 +33,7 @@ API client の生成は `predev`／`prebuild` に含まれず、Frontend manifes
 
 ## Lexical version 同期と editor build
 
-[`update-lexical-version.js`](../../scripts/update-lexical-version.js) は root overrides、`packages/coati-editor`、Frontend、Lexical Converter の各 manifest にある `lexical`／`@lexical/*` dependency version を一括更新します。`--install` は root と各 workspace directory で install を実行する任意の処理です。`--build` を指定した場合は install も有効になり、最後に `packages/coati-editor` の build を実行します。このスクリプトは依存更新のための開発用補助であり、アプリ起動時の処理ではありません。
+[`update-lexical-version.js`](../../scripts/update-lexical-version.js) は root overrides、`packages/coati-editor`、Frontend、Lexical Converter の各 manifest にある `lexical`／`@lexical/*` dependency version を一括更新します。`--install` は root と各 workspace directory で install を実行する任意の処理です。`--ncu-update --install` の場合は install 後に `packages/coati-editor`、Lexical Converter、Frontend の順で build を実行し、build warning をそれぞれ再掲します。`--build` を指定した場合は install も有効になり、最後に `packages/coati-editor` の build を実行します。このスクリプトは依存更新のための開発用補助であり、アプリ起動時の処理ではありません。
 
 editor の build script は `tsup` による JavaScript／CSS bundle 生成の後、[`build-dts.mjs`](../../packages/coati-editor/scripts/build-dts.mjs) を呼び出します。[`tsup.config.ts`](../../packages/coati-editor/tsup.config.ts) は entry point と module format を定義し、`build-dts.mjs` は TypeScript declaration を一時領域へ出力した後、API Extractor で各 entry point の declaration を `dist` に roll up します。[editor package manifest](../../packages/coati-editor/package.json) の exports はこの `dist` を参照します。`dist` は build artifact であり、手書き source や設計根拠として扱うものではありません。
 
